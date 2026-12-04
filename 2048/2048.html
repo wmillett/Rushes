@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>2048</title>
+<link rel="icon" type="image/png" sizes="180x180" href="favicon180.png">
+<style>
+:root {
+  box-sizing: border-box;
+  padding-top: env(safe-area-inset-top, 0px);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+  --bg: #f4f4f2; --fg: #141414; --dim: #777; --line: #888; --hit: #141414; --hit-fg: #f4f4f2;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #000; --fg: #e8e8e8; --dim: #888; --line: #777; --hit: #e8e8e8; --hit-fg: #000;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #000; --fg: #e8e8e8; --dim: #888; --line: #777; --hit: #e8e8e8; --hit-fg: #000;
+  color-scheme: dark;
+}
+html { scroll-padding-top: env(safe-area-inset-top, 0px); }
+*, *::before, *::after { box-sizing: inherit; }
+body {
+  margin: 0; background: var(--bg); color: var(--fg);
+  font-family: "Courier New", ui-monospace, Menlo, monospace;
+  display: flex; flex-direction: column; align-items: center;
+  padding: 20px 12px;
+}
+main { width: min(92vw, 520px); }
+header { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 10px; }
+h1 { font-size: 1.6rem; margin: 0; letter-spacing: .05em; }
+.score { color: var(--dim); font-size: .95rem; text-align: right; }
+.score b { color: var(--fg); }
+#board {
+  position: relative; display: grid; grid-template-columns: repeat(4, 1fr);
+  border: 1px dashed var(--line); aspect-ratio: 1 / 1;
+}
+.cell {
+  border: 1px dashed var(--line); display: flex; align-items: center; justify-content: center;
+  font-size: clamp(1.1rem, 6.5vw, 2rem); font-weight: bold; min-width: 0;
+}
+.cell.pop { animation: pop .12s ease-out; }
+.cell.win { background: var(--hit); color: var(--hit-fg); }
+@keyframes pop { from { transform: scale(.6); } to { transform: scale(1); } }
+@media (prefers-reduced-motion: reduce) { .cell.pop { animation: none; } }
+#overlay {
+  position: absolute; inset: 0; display: none; flex-direction: column; gap: 14px;
+  align-items: center; justify-content: center; text-align: center;
+  background: color-mix(in srgb, var(--bg) 88%, transparent); padding: 16px;
+}
+#overlay.show { display: flex; }
+#overlay p { margin: 0; font-size: 1.2rem; }
+.btns { display: flex; gap: 10px; }
+button {
+  font: inherit; color: var(--fg); background: transparent; border: 1px solid var(--fg);
+  padding: 8px 14px; cursor: pointer;
+}
+button:hover { background: var(--fg); color: var(--bg); }
+button:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
+footer { margin-top: 12px; color: var(--dim); font-size: .85rem; line-height: 1.5; }
+#small { display: none; padding: 40px 12px; text-align: center; }
+</style>
+</head>
+<body>
+<main id="game">
+  <header>
+    <h1>2048</h1>
+    <div class="score">score <b id="score">0</b><br>best <b id="best">0</b></div>
+  </header>
+  <div id="board" role="grid" aria-label="2048 board"></div>
+  <footer>Arrow keys or swipe to move. N restarts, Esc quits.</footer>
+</main>
+<div id="small">Window too small. Enlarge it to keep playing.</div>
+
+<script src="2048.js" defer></script>
+</body>
+</html>
