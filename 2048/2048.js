@@ -6,10 +6,12 @@ const SIZE = 4;
 const SPAWN_FOUR_CHANCE = 0.1;
 
 const isPow2 = (n) => Number.isInteger(n) && n > 1 && (n & (n - 1)) === 0;
-const winValue = () => (isPow2(E_CONST.WIN_VALUE) ? E_CONST.WIN_VALUE : 2048);
+/* The configured value only counts if it is a power of 2 (per the subject). */
+const winValue = (configured = E_CONST.WIN_VALUE) => (isPow2(configured) ? configured : 2048);
 
-/* ---- pure game logic ---- */
+/* ---- pure grid logic ---- */
 const newGrid = () => Array.from({ length: SIZE }, () => Array(SIZE).fill(0));
+const cloneGrid = (g) => g.map((row) => row.slice());
 
 function emptyCells(g) {
   const out = [];
@@ -18,11 +20,12 @@ function emptyCells(g) {
   return out;
 }
 
-function spawn(g) {
+/* Places a 2 (90%) or a 4 (10%) in a random empty cell. `rng` is injectable for tests. */
+function spawn(g, rng = Math.random) {
   const free = emptyCells(g);
   if (!free.length) return null;
-  const [r, c] = free[Math.floor(Math.random() * free.length)];
-  g[r][c] = Math.random() < SPAWN_FOUR_CHANCE ? 4 : 2;
+  const [r, c] = free[Math.floor(rng() * free.length)];
+  g[r][c] = rng() < SPAWN_FOUR_CHANCE ? 4 : 2;
   return [r, c];
 }
 
@@ -41,6 +44,7 @@ function slideLine(line) {
   return { line: out, gained };
 }
 
+/* Mutates `g` in place. */
 function move(g, dir) {
   let moved = false, gained = 0;
   for (let i = 0; i < SIZE; i++) {
@@ -72,71 +76,95 @@ function canMove(g) {
 
 const maxTile = (g) => Math.max(...g.flat());
 
-if (typeof module !== "undefined" && module.exports) {
-  module.exports = { SIZE, newGrid, emptyCells, spawn, slideLine, move, canMove, maxTile, winValue };
+/* ---- pure game state ----
+   state = { grid, score, status, won, lastSpawn }
+   status: "playing" | "won" (victory overlay, waiting for the player) | "over" | "quit"
+   `won` records that the victory has already been shown, so it triggers only once. */
+
+function newGame(rng = Math.random) {
+  const grid = newGrid();
+  spawn(grid, rng);
+  const lastSpawn = spawn(grid, rng);
+  return { grid, score: 0, status: "playing", won: false, lastSpawn };
 }
 
+/* Returns a NEW state for a valid move, or the very same `state` object if nothing
+   happens (game not in progress, or the move changes nothing: no spawn, no score). */
+function step(state, dir, rng = Math.random) {
+  if (state.status !== "playing") return state;
+  const grid = cloneGrid(state.grid);
+  const res = move(grid, dir);
+  if (!res.moved) return state;
+
+  const lastSpawn = spawn(grid, rng);
+  let { won, status } = state;
+  if (!won && maxTile(grid) >= winValue()) { won = true; status = "won"; }
+  else if (!canMove(grid)) status = "over";
+  return { grid, score: state.score + res.gained, status, won, lastSpawn };
+}
+
+/* "Keep going" after the victory overlay. If the winning move also locked the board,
+   the game is over instead of leaving the player stuck with no legal move. */
+function keepGoing(state) {
+  if (state.status !== "won") return state;
+  return { ...state, status: canMove(state.grid) ? "playing" : "over" };
+}
+
+const quit = (state) => ({ ...state, status: "quit" });
+
+if (typeof module !== "undefined" && module.exports) {
+  module.exports = {
+    E_CONST, SIZE, newGrid, emptyCells, spawn, slideLine, move, canMove, maxTile, winValue,
+    newGame, step, keepGoing, quit,
+  };
+}
+
+/* ---- browser UI (not loaded under Node) ---- */
 if (typeof document !== "undefined") {
-  /* ---- game state ---- */
-  let grid, score, best = 0, state, lastSpawn;
+  let game = newGame();
+  let best = 0;
   try { best = Number(localStorage.getItem("best2048")) || 0; } catch (e) {}
 
-  function start() {
-    grid = newGrid();
-    score = 0;
-    state = "playing";
-    spawn(grid);
-    lastSpawn = spawn(grid);
-    render();
-  }
-
-  function handleMove(dir) {
-    if (state !== "playing") return;
-    const res = move(grid, dir);
-    if (!res.moved) return;
-    score += res.gained;
-    if (score > best) {
-      best = score;
-      try { localStorage.setItem("best2048", String(best)); } catch (e) {}
-    }
-    lastSpawn = spawn(grid);
-    if (maxTile(grid) >= winValue() && !handleMove.won) {
-      handleMove.won = true;
-      state = "won";
-    } else if (!canMove(grid)) {
-      state = "over";
-    }
-    render();
-  }
-  handleMove.won = false;
-
-  /* ---- rendering ---- */
   const boardEl = document.getElementById("board");
   const overlay = document.createElement("div");
   overlay.id = "overlay";
+
+  function restart() { game = newGame(); render(); }
+
+  function handleMove(dir) {
+    const next = step(game, dir);
+    if (next === game) return;
+    game = next;
+    if (game.score > best) {
+      best = game.score;
+      try { localStorage.setItem("best2048", String(best)); } catch (e) {}
+    }
+    render();
+  }
 
   function render() {
     boardEl.textContent = "";
     for (let r = 0; r < SIZE; r++)
       for (let c = 0; c < SIZE; c++) {
-        const v = grid[r][c];
+        const v = game.grid[r][c];
         const cell = document.createElement("div");
         cell.className = "cell";
         cell.setAttribute("role", "gridcell");
         if (v) cell.textContent = v;
         if (v >= winValue()) cell.classList.add("win");
-        if (lastSpawn && lastSpawn[0] === r && lastSpawn[1] === c) cell.classList.add("pop");
+        if (game.lastSpawn && game.lastSpawn[0] === r && game.lastSpawn[1] === c) cell.classList.add("pop");
         boardEl.appendChild(cell);
       }
-    document.getElementById("score").textContent = score;
+    document.getElementById("score").textContent = game.score;
     document.getElementById("best").textContent = best;
     renderOverlay();
   }
 
   function renderOverlay() {
-    overlay.className = state === "playing" ? "" : "show";
+    const status = game.status;
+    overlay.className = status === "playing" ? "" : "show";
     overlay.textContent = "";
-    if (state === "playing") { boardEl.appendChild(overlay); return; }
+    if (status === "playing") { boardEl.appendChild(overlay); return; }
     const msg = document.createElement("p");
     const btns = document.createElement("div");
     btns.className = "btns";
@@ -144,17 +172,15 @@ if (typeof document !== "undefined") {
       const b = document.createElement("button");
       b.textContent = label; b.onclick = fn; btns.appendChild(b);
     };
-    if (state === "won") {
+    if (status === "won") {
       msg.textContent = "You reached " + winValue() + "!";
-      mk("Keep going", () => { state = "playing"; render(); });
-      mk("New game", () => { handleMove.won = false; start(); });
-    } else if (state === "over") {
-      msg.textContent = "No moves left. Score: " + score;
-      mk("New game", () => { handleMove.won = false; start(); });
+      mk("Keep going", () => { game = keepGoing(game); render(); });
+    } else if (status === "over") {
+      msg.textContent = "No moves left. Score: " + game.score;
     } else {
       msg.textContent = "Game quit.";
-      mk("New game", () => { handleMove.won = false; start(); });
     }
+    mk("New game", restart);
     overlay.append(msg, btns);
     boardEl.appendChild(overlay);
   }
@@ -163,8 +189,8 @@ if (typeof document !== "undefined") {
   const KEYS = { ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right" };
   window.addEventListener("keydown", (e) => {
     if (KEYS[e.key]) { e.preventDefault(); handleMove(KEYS[e.key]); }
-    else if (e.key === "Escape") { state = "quit"; render(); }
-    else if (e.key === "n" || e.key === "N") { handleMove.won = false; start(); }
+    else if (e.key === "Escape") { game = quit(game); render(); }
+    else if (e.key === "n" || e.key === "N") restart();
   });
 
   let tx = 0, ty = 0;
@@ -183,5 +209,5 @@ if (typeof document !== "undefined") {
   window.addEventListener("resize", checkSize);
 
   checkSize();
-  start();
+  render();
 }
